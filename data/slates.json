@@ -1,0 +1,122 @@
+{
+  "seasons": {
+    "2026": {
+      "14": {
+        "source": "Yahoo public pick distribution",
+        "retrieved": "2026-12-06T21:44:38.395871+00:00",
+        "games": [
+          {
+            "favorite": "Liberty",
+            "underdog": "Jacksonville St.",
+            "spread": -13.5,
+            "favorite_slug": "liberty",
+            "underdog_slug": "jacksonville-state",
+            "crowd": [
+              "81%",
+              "19%"
+            ]
+          },
+          {
+            "favorite": "Georgia Southern",
+            "underdog": "Louisiana Tech",
+            "spread": -2.5,
+            "favorite_slug": "georgia-southern",
+            "underdog_slug": "louisiana-tech",
+            "crowd": [
+              "71%",
+              "29%"
+            ]
+          },
+          {
+            "favorite": "Utah",
+            "underdog": "Texas Tech",
+            "spread": -2.5,
+            "favorite_slug": "utah",
+            "underdog_slug": "texas-tech",
+            "crowd": [
+              "81%",
+              "19%"
+            ]
+          },
+          {
+            "favorite": "Boise St.",
+            "underdog": "SDSU",
+            "spread": -17.0,
+            "favorite_slug": "boise-state",
+            "underdog_slug": "san-diego-state",
+            "crowd": [
+              "69%",
+              "31%"
+            ]
+          },
+          {
+            "favorite": "New Mexico",
+            "underdog": "N. Dak. St.",
+            "spread": -7.0,
+            "favorite_slug": "new-mexico",
+            "underdog_slug": "north-dakota-state",
+            "crowd": [
+              "56%",
+              "44%"
+            ]
+          },
+          {
+            "favorite": "Miami (FL)",
+            "underdog": "Wake Forest",
+            "spread": -3.5,
+            "favorite_slug": "miami-(fl)",
+            "underdog_slug": "wake-forest",
+            "crowd": [
+              "64%",
+              "36%"
+            ]
+          },
+          {
+            "favorite": "Toledo",
+            "underdog": "Buffalo",
+            "spread": -7.5,
+            "favorite_slug": "toledo",
+            "underdog_slug": "buffalo",
+            "crowd": [
+              "70%",
+              "30%"
+            ]
+          },
+          {
+            "favorite": "Georgia",
+            "underdog": "Texas",
+            "spread": -9.5,
+            "favorite_slug": "georgia",
+            "underdog_slug": "texas",
+            "crowd": [
+              "70%",
+              "30%"
+            ]
+          },
+          {
+            "favorite": "Indiana",
+            "underdog": "UCLA",
+            "spread": -14.0,
+            "favorite_slug": "indiana",
+            "underdog_slug": "ucla",
+            "crowd": [
+              "60%",
+              "40%"
+            ]
+          },
+          {
+            "favorite": "UTSA",
+            "underdog": "North Texas",
+            "spread": -7.0,
+            "favorite_slug": "utsa",
+            "underdog_slug": "north-texas",
+            "crowd": [
+              "77%",
+              "23%"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
