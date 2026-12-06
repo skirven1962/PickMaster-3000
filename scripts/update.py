@@ -82,7 +82,8 @@ def parse_slate(html, requested_week):
         games.append(dict(favorite=name, underdog=opponent, spread=spread,
                           favorite_slug=favorite["slug"], underdog_slug=dog["slug"],
                           crowd=[favorite.get("percent"), dog.get("percent")]))
-    current = re.search(r'<(?:strong|b|span|em|li)\b[^>]*(?:selected|current|active)[^>]*>\s*(?:<[^>]+>\s*)*(1[0-4]|[1-9])\b', html, re.I)
+    menu = re.search(r'<ul\b[^>]*\bid=["\x27]ysf-tertiary-week["\x27][^>]*>(.*?)</ul>', html, re.I | re.S)
+    current = re.search(r'<li\b[^>]*class=["\x27][^"\x27]*\bselected\b[^"\x27]*["\x27][^>]*>\s*<a[^>]*>\s*<span[^>]*>\s*(\d+)\s*</span>', menu[1], re.I) if menu else None
     if current and int(current[1]) != requested_week:
         raise ValueError("Yahoo returned a different selected week")
     return games
