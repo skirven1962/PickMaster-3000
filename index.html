@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PickMaster 3000</title>
+<style>
+:root { color-scheme: dark; font-family: system-ui,sans-serif; background:#111c18; color:#f6f7ee; }
+* { box-sizing:border-box; }
+body { margin:0; }
+main { max-width:960px; margin:auto; padding:clamp(20px,5vw,56px); }
+header { border-bottom:1px solid #53665c; padding-bottom:24px; }
+h1 { font-size:clamp(2.5rem,8vw,5rem); line-height:1; margin:.18em 0; letter-spacing:-.055em; }
+h2,h3,p { margin:.5em 0; }
+.kicker,.pick { color:#ddfb91; font-weight:700; }
+.muted,small { color:#becdc3; }
+section,details { margin-top:28px; }
+.actions,.summary { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+button,input,textarea { font:inherit; }
+button,.file { border:1px solid #718a7b; border-radius:8px; padding:10px 14px; background:#25392e; color:inherit; cursor:pointer; }
+.primary { background:#ddfb91; color:#172319; border-color:#ddfb91; font-weight:700; }
+textarea { width:100%; min-height:110px; padding:10px; }
+textarea,input[type=number] { border:1px solid #718a7b; border-radius:6px; background:#111c18; color:inherit; }
+input[type=number] { padding:8px; width:100%; }
+summary { cursor:pointer; }
+#games { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:14px; }
+article { padding:18px; background:#1c2d25; border:1px solid #455f50; border-radius:12px; }
+article label { display:block; margin-top:13px; }
+#status { min-height:1.5em; }
+.error { color:#ffb9aa; }
+code { overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="kicker">COLLEGE FOOTBALL · AGAINST THE SPREAD</div>
+<h1>PickMaster 3000</h1>
+<p class="muted">Import a weekly slate and compare projected margins with contest spreads.</p>
+</header>
+<section aria-labelledby="import-heading">
+<h2 id="import-heading">Import a slate</h2>
+<p class="muted">Enter your Yahoo matchups in the CSV format below or load a fictional slate to try the app.</p>
+<label for="csv">Slate CSV</label>
+<textarea id="csv" spellcheck="false" placeholder="favorite,underdog,spread,projected_margin&#10;Lake State,Valley Tech,-6.5,8"></textarea>
+<div class="actions">
+<button class="primary" id="import">Import CSV</button>
+<button id="demo">Load sample slate</button>
+<label for="file">Or choose a CSV file</label><input type="file" id="file" accept=".csv,text/csv">
+</div>
+<p id="status" role="status"></p>
+</section>
+<section aria-labelledby="picks-heading">
+<div class="summary"><h2 id="picks-heading">Pick sheet</h2><span id="count" class="muted"></span></div>
+<div id="games"></div>
+</section>
+<details>
+<summary>Import format and live data setup</summary>
+<p>Use these column headers in order: <code>favorite,underdog,spread,projected_margin</code>. Enter the favorite's line as a negative number (or zero for a pick’em). The last column is optional per game. A negative projected margin means you expect the underdog to win outright.</p>
+<p>This prototype imports a CSV you prepare from the Yahoo contest slate. A live version would need a verified source for the weekly matchups and contest lines, plus a server-side fetch or scheduled job that publishes a normalized snapshot. Check imported lines against your contest before entering picks.</p>
+<p>To add AI projections, a server-side job would send verified matchup inputs to each configured provider, validate returned margins, and publish results with source and timestamp. Store service keys in server-side secrets. Injury reporting would need a separately verified feed with timestamps. This prototype uses sample or user-entered margins.</p>
+</details>
+</main>
+<script>
+"use strict";
+const header = ["favorite", "underdog", "spread", "projected_margin"];
+const sample = [
+  ["Lake State", "Valley Tech", -6.5, 8],
+  ["Coastal College", "Summit State", -14, 10],
+  ["Prairie University", "Canyon A&M", -3, 3],
+  ["Pine State", "Harbor College", -2.5, ""]
+].map(row => row.join(",")).join("\n");
+const csv = document.querySelector("#csv");
+const status = document.querySelector("#status");
+const cards = document.querySelector("#games");
+const count = document.querySelector("#count");
+const storageKey = "pickmaster3000-slate-v1";
+let slate = [];
+
+function parseCsv(text) {
+  const lines = text.trim().split(/\r?\n/).filter(line => line.trim());
+  const fields = line => line.split(",").map(field => field.trim());
+  if (fields(lines.shift() ?? "").join(",") !== header.join(",")) {
+    throw new Error("Use the four column headers shown in the import format.");
+  }
+  if (!lines.length) throw new Error("Add at least one game.");
+  return lines.map((line, index) => {
+    const row = fields(line);
+    const [favorite, underdog, rawSpread, rawMargin = ""] = row;
+    const spread = Number(rawSpread);
+    const margin = rawMargin === "" ? null : Number(rawMargin);
+    if (row.length < 3 || row.length > 4 || !favorite || !underdog ||
+        favorite.toLowerCase() === underdog.toLowerCase() || !rawSpread ||
+        !Number.isFinite(spread) || spread > 0 ||
+        (margin !== null && !Number.isFinite(margin))) {
+      throw new Error("Check game " + (index + 1) + ". Use two different team names, a nonpositive favorite spread, and a numeric or blank projection.");
+    }
+    return {favorite, underdog, spread, margin};
+  });
+}
+
+function recommendation(game) {
+  if (game.margin === null) return "Enter a margin to calculate a lean.";
+  const edge = Math.round((game.margin + game.spread) * 100) / 100;
+  if (edge === 0) return "No lean · projection equals the spread";
+  const side = edge > 0 ? game.favorite : game.underdog;
+  const line = edge > 0 ? game.spread : -game.spread;
+  return side + " " + (line > 0 ? "+" : "") + line + " · " + Math.abs(edge) + " pt edge";
+}
+
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(slate));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function showStatus(message, isError = false) {
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+function render() {
+  count.textContent = slate.length ? slate.length + (slate.length === 1 ? " game" : " games") : "No games loaded";
+  cards.replaceChildren();
+  slate.forEach(game => {
+    const card = document.createElement("article");
+    const title = document.createElement("h3");
+    title.textContent = game.favorite + " vs. " + game.underdog;
+    const line = document.createElement("p");
+    line.className = "muted";
+    line.textContent = "Favorite spread " + game.spread;
+    const label = document.createElement("label");
+    label.textContent = "Projected favorite margin";
+    const input = document.createElement("input");
+    input.type = "number";
+    input.step = "any";
+    input.value = game.margin ?? "";
+    const pick = document.createElement("p");
+    pick.className = "pick";
+    pick.setAttribute("aria-live", "polite");
+    pick.textContent = recommendation(game);
+    input.addEventListener("input", () => {
+      if (input.validity.badInput) return;
+      game.margin = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
+      pick.textContent = recommendation(game);
+      if (!save()) showStatus("Browser storage is unavailable. Edits last until you close or reload the page.", true);
+    });
+    label.append(input);
+    card.append(title, line, label, pick);
+    cards.append(card);
+  });
+}
+
+function importSlate(text, message) {
+  try {
+    slate = parseCsv(text);
+    render();
+    const saved = save();
+    showStatus(saved ? message : message + " Browser storage is unavailable.", !saved);
+  } catch (error) {
+    showStatus(error.message, true);
+  }
+}
+
+document.querySelector("#import").addEventListener("click", () => importSlate(csv.value, "Slate imported."));
+document.querySelector("#demo").addEventListener("click", () => {
+  csv.value = header.join(",") + "\n" + sample;
+  importSlate(csv.value, "Fictional sample slate loaded.");
+});
+document.querySelector("#file").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    csv.value = await file.text();
+    importSlate(csv.value, "Slate imported.");
+  } catch {
+    showStatus("Could not read the CSV file.", true);
+  } finally {
+    event.target.value = "";
+  }
+});
+
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey));
+  if (Array.isArray(saved)) slate = saved;
+} catch {
+  showStatus("Saved slate could not be loaded.", true);
+}
+render();
+</script>
+</body>
+</html>
