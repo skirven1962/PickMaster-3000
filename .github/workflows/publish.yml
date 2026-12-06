@@ -62,11 +62,7 @@ jobs:
           mkdir -p _site/data
           cp index.html pm3000.svg _site/
           if [[ -f data/slates.json ]]; then cp data/slates.json _site/data/; fi
-          if command -v magick >/dev/null; then
-            magick -background none pm3000.svg -resize 180x180 _site/apple-touch-icon.png
-          else
-            convert -background none pm3000.svg -resize 180x180 _site/apple-touch-icon.png
-          fi
+          python scripts/icon.py _site/apple-touch-icon.png
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
