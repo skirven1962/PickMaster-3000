@@ -3,28 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="pm3000.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>PickMaster 3000</title>
 <style>
-:root { color-scheme: dark; font-family: system-ui,sans-serif; background:#111c18; color:#f6f7ee; }
+:root { color-scheme: dark; font-family: system-ui,sans-serif; background:#0e1d34; color:#f6f7ee; }
 * { box-sizing:border-box; }
 body { margin:0; }
 main { max-width:960px; margin:auto; padding:clamp(20px,5vw,56px); }
 header { border-bottom:1px solid #53665c; padding-bottom:24px; }
 h1 { font-size:clamp(2.5rem,8vw,5rem); line-height:1; margin:.18em 0; letter-spacing:-.055em; }
 h2,h3,p { margin:.5em 0; }
-.kicker,.pick { color:#ddfb91; font-weight:700; }
+.kicker,.pick { color:#ffab67; font-weight:700; }
 .muted,small { color:#becdc3; }
+header img { width:66px; height:66px; float:right; }
+select { padding:8px; color:inherit; background:#233c5a; border-radius:6px; }
 section,details { margin-top:28px; }
 .actions,.summary { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
-button,input,textarea { font:inherit; }
-button,.file { border:1px solid #718a7b; border-radius:8px; padding:10px 14px; background:#25392e; color:inherit; cursor:pointer; }
-.primary { background:#ddfb91; color:#172319; border-color:#ddfb91; font-weight:700; }
+button,input,textarea,select { font:inherit; }
+button,.file { border:1px solid #718a7b; border-radius:8px; padding:10px 14px; background:#233c5a; color:inherit; cursor:pointer; }
+.primary { background:#ffab67; color:#172319; border-color:#ffab67; font-weight:700; }
 textarea { width:100%; min-height:110px; padding:10px; }
 textarea,input[type=number] { border:1px solid #718a7b; border-radius:6px; background:#111c18; color:inherit; }
 input[type=number] { padding:8px; width:100%; }
 summary { cursor:pointer; }
-#games { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:14px; }
-article { padding:18px; background:#1c2d25; border:1px solid #455f50; border-radius:12px; }
+#games,#weekly { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:14px; }
+article { padding:18px; background:#172b46; border:1px solid #455f50; border-radius:12px; }
 article label { display:block; margin-top:13px; }
 #status { min-height:1.5em; }
 .error { color:#ffb9aa; }
@@ -34,10 +38,29 @@ code { overflow-wrap:anywhere; }
 <body>
 <main>
 <header>
+<img src="pm3000.svg" alt="PM 3000">
 <div class="kicker">COLLEGE FOOTBALL · AGAINST THE SPREAD</div>
 <h1>PickMaster 3000</h1>
 <p class="muted">Import a weekly slate and compare projected margins with contest spreads.</p>
+<p><a style="color:#ffab67" href="https://football.fantasysports.yahoo.com/college/7136/4/">Open Yahoo group</a></p>
 </header>
+<section aria-labelledby="weekly-heading">
+<h2 id="weekly-heading">Weekly Yahoo slate</h2>
+<div class="actions">
+<label>Season <select id="season"></select></label>
+<label>Week <select id="week"></select></label>
+<label>Game order <select id="order"><option value="kickoff">Kickoff time</option><option value="yahoo">Yahoo listing</option><option value="edge">Model edge</option></select></label>
+<button class="primary" id="refresh">Refresh &amp; analyze</button>
+<button id="copy">Copy pick sheet</button>
+</div>
+<p id="live-status" role="status"></p>
+<div id="weekly"></div>
+</section>
+<section aria-labelledby="record-heading">
+<h2 id="record-heading">Model results</h2>
+<p id="forward"></p><p id="comparison"></p><p id="reviews"></p>
+<p class="muted">Records use pre-kickoff snapshots. Thursday and Saturday are compared on the same games and Thursday public lines. Compare your group’s actual spread before submitting picks.</p>
+</section>
 <section aria-labelledby="import-heading">
 <h2 id="import-heading">Import a slate</h2>
 <p class="muted">Enter your Yahoo matchups in the CSV format below or load a fictional slate to try the app.</p>
@@ -55,10 +78,10 @@ code { overflow-wrap:anywhere; }
 <div id="games"></div>
 </section>
 <details>
-<summary>Import format and live data setup</summary>
+<summary>Data sources and CSV format</summary>
 <p>Use these column headers in order: <code>favorite,underdog,spread,projected_margin</code>. Enter the favorite's line as a negative number (or zero for a pick’em). The last column is optional per game. A negative projected margin means you expect the underdog to win outright.</p>
-<p>This prototype imports a CSV you prepare from the Yahoo contest slate. A live version would need a verified source for the weekly matchups and contest lines, plus a server-side fetch or scheduled job that publishes a normalized snapshot. Check imported lines against your contest before entering picks.</p>
-<p>To add AI projections, a server-side job would send verified matchup inputs to each configured provider, validate returned margins, and publish results with source and timestamp. Store service keys in server-side secrets. Injury reporting would need a separately verified feed with timestamps. This prototype uses sample or user-entered margins.</p>
+<p>GitHub Actions retrieves the public Yahoo slate and uses ESPN scores and schedules for three statistical projections. Refresh &amp; analyze reloads the latest published snapshot. A repository operator can request a fresh retrieval from the Actions tab.</p>
+<p>The season-margin, offense/defense, and recent-form models share ESPN inputs. Their estimates are experimental. Verified injury reporting and independent AI providers require separate feeds or credentials. Keep any provider keys in repository secrets and validate injury timestamps before using the data.</p>
 </details>
 </main>
 <script>
@@ -190,6 +213,154 @@ try {
   showStatus("Saved slate could not be loaded.", true);
 }
 render();
+
+const find = id => document.getElementById(id);
+const season = find("season");
+const week = find("week");
+const order = find("order");
+const liveStatus = find("live-status");
+const weekly = find("weekly");
+let feed = {seasons: {}};
+let pickSheet = "";
+const timeFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit", timeZoneName: "short"
+});
+
+function addText(parent, tag, text, className = "") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = className;
+  parent.append(element);
+}
+
+function optionList(select, values, previous) {
+  select.replaceChildren(...values.map(value => new Option(select === week ? "Week " + value : value, value)));
+  select.value = values.includes(previous) ? previous : values.at(-1) ?? "";
+}
+
+function selection(game) {
+  const locked = game.thursday;
+  const spread = locked ? locked.spread * (locked.favorite === game.favorite_id ? 1 : -1) : game.spread;
+  const margin = game.models?.[0];
+  const edge = spread == null || margin == null ? null : Math.round((spread + margin) * 10) / 10;
+  const pick = edge === null || edge === 0 ? null : edge > 0 ? game.favorite : game.underdog;
+  const pickLine = edge > 0 ? spread : -spread;
+  const tier = edge === null ? "Projection unavailable" : edge === 0 ? "No lean" :
+    Math.abs(edge) >= 3 ? "Higher-edge model pick" : "Low-edge model lean";
+  const votes = spread == null ? [] : (game.models ?? []).map(value =>
+    value + spread > 0 ? game.favorite : value + spread < 0 ? game.underdog : "No lean");
+  const majority = [game.favorite, game.underdog].find(team => votes.filter(vote => vote === team).length >= 2);
+  return {pick, pickLine, edge, tier, votes, majority};
+}
+
+function signed(n) {
+  return n == null ? "line unavailable" : n > 0 ? "+" + n : String(n);
+}
+
+function recordText(results) {
+  const wins = results.filter(result => result === "win").length;
+  const losses = results.filter(result => result === "loss").length;
+  const pushes = results.filter(result => result === "push").length;
+  return wins + "–" + losses + "–" + pushes +
+    (wins + losses ? " (" + (100 * wins / (wins + losses)).toFixed(1) + "% decided)" : " (no decided games)");
+}
+
+function renderRecords() {
+  const games = Object.values(feed.seasons[season.value] ?? {}).flatMap(snapshot => snapshot.games);
+  const tracked = games.filter(game => game.first?.pick);
+  const votes = tracked.filter(game => game.first.result && game.first.majority_result);
+  const pairs = games.filter(game => game.thursday?.result && game.saturday?.result);
+  find("forward").textContent = "First recorded pregame picks: " + recordText(tracked.map(game => game.first.result)) +
+    " · " + tracked.filter(game => !game.first.result).length + " awaiting finals";
+  find("comparison").textContent = "Three-model experiment, " + votes.length + " matched finals: majority " +
+    recordText(votes.map(game => game.first.majority_result)) + " · primary " +
+    recordText(votes.map(game => game.first.result));
+  find("reviews").textContent = "Thursday vs. Saturday, " + pairs.length + " matched finals: Thursday " +
+    recordText(pairs.map(game => game.thursday.result)) + " · Saturday " +
+    recordText(pairs.map(game => game.saturday.result)) + " · " +
+    pairs.filter(game => game.thursday.pick !== game.saturday.pick).length + " picks changed";
+}
+
+function renderWeekly() {
+  const snapshot = feed.seasons[season.value]?.[week.value];
+  const rows = (snapshot?.games ?? []).map(game => ({game, ...selection(game)}));
+  if (order.value === "kickoff") rows.sort((a, b) => (a.game.kickoff ?? "z").localeCompare(b.game.kickoff ?? "z"));
+  if (order.value === "edge") rows.sort((a, b) => (b.edge === null ? -1 : Math.abs(b.edge)) - (a.edge === null ? -1 : Math.abs(a.edge)));
+  weekly.replaceChildren();
+  if (snapshot) {
+    liveStatus.textContent = rows.length + " Yahoo games · " + rows.filter(row => row.pick).length +
+      " model picks · retrieved " + timeFormat.format(new Date(snapshot.retrieved));
+  } else {
+    liveStatus.textContent = "No published Yahoo slate is available. Try the sample or CSV import below.";
+  }
+  pickSheet = rows.map(row => {
+    const {game, pick, pickLine, edge, tier, votes, majority} = row;
+    const title = game.favorite + " " + signed(game.spread) + " vs. " + game.underdog + " " +
+      signed(game.spread == null ? null : -game.spread);
+    const card = document.createElement("article");
+    addText(card, "h3", title);
+    addText(card, "p", game.kickoff ? timeFormat.format(new Date(game.kickoff)) : "Kickoff unverified", "muted");
+    if (game.crowd?.some(Boolean)) addText(card, "p", "Yahoo crowd picks · " + game.crowd.map(x => x || "—").join(" / "), "muted");
+    const pickText = pick ? pick + " " + signed(pickLine) + " · " + Math.abs(edge) + " pt edge" : tier;
+    addText(card, "p", pickText, "pick");
+    if (pick) addText(card, "p", tier);
+    if (game.thursday) {
+      const reference = game.thursday.favorite === game.favorite_id ? game.favorite : game.underdog;
+      addText(card, "p", "Thursday reference · " + reference + " " + signed(game.thursday.spread), "muted");
+      if (game.saturday) {
+        const review = game.saturday.pick === game.favorite_id ? game.favorite : game.saturday.pick ? game.underdog : "No lean";
+        addText(card, "p", "Saturday frozen pick · " + review, "muted");
+      }
+    } else addText(card, "p", "Current public spread · Thursday reference unavailable", "muted");
+    if (votes.length) addText(card, "p", "Model votes · season margin: " + votes[0] + " · offense/defense: " +
+      votes[1] + " · recent form: " + votes[2] + " · majority: " + (majority ?? "No majority"), "muted");
+    weekly.append(card);
+    return title + " | " + pickText;
+  }).join("\n");
+  find("copy").disabled = !pickSheet;
+  renderRecords();
+}
+
+async function refresh() {
+  find("refresh").disabled = true;
+  liveStatus.textContent = "Loading the published Yahoo snapshot…";
+  try {
+    const response = await fetch("./data/slates.json", {cache: "no-store"});
+    if (!response.ok) throw new Error("Snapshot unavailable");
+    const payload = await response.json();
+    if (!payload.seasons || typeof payload.seasons !== "object") throw new Error("Invalid snapshot");
+    feed = payload;
+  } catch {
+    renderWeekly();
+    if (weekly.children.length) liveStatus.textContent = "Refresh failed. Showing the last loaded slate.";
+    return;
+  } finally {
+    find("refresh").disabled = false;
+  }
+  optionList(season, Object.keys(feed.seasons).sort(), season.value);
+  changeSeason();
+}
+
+function changeSeason() {
+  optionList(week, Object.keys(feed.seasons[season.value] ?? {}).sort((a, b) => a - b), week.value);
+  renderWeekly();
+}
+
+season.addEventListener("change", changeSeason);
+week.addEventListener("change", renderWeekly);
+order.addEventListener("change", renderWeekly);
+find("refresh").addEventListener("click", refresh);
+find("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText("PickMaster 3000 · " + season.value + " Week " + week.value + "\n" + pickSheet);
+    liveStatus.textContent = "Pick sheet copied.";
+  } catch {
+    liveStatus.textContent = "Clipboard unavailable in this browser.";
+  }
+});
+refresh();
+
 </script>
 </body>
 </html>
