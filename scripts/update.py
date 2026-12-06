@@ -200,8 +200,9 @@ def enrich(games, events, now, prior):
             rec = game.get(key)
             if rec:
                 margin = final if rec["favorite"] == favorite or final is None else -final
-                rec["result"] = grade(rec["pick"], rec["favorite"], rec["spread"], margin)
-                rec["majority_result"] = grade(rec.get("majority"), rec["favorite"], rec["spread"], margin)
+                if margin is not None:
+                    rec["result"] = grade(rec["pick"], rec["favorite"], rec["spread"], margin)
+                    rec["majority_result"] = grade(rec.get("majority"), rec["favorite"], rec["spread"], margin)
         if final is not None:
             game["final_margin"] = final
     return games
@@ -214,8 +215,11 @@ def scoreboard(year):
     for offset in range(0, days, 14):
         lo = start + timedelta(days=offset)
         hi = min(stop, lo + timedelta(days=13))
-        url = f"{ESPN}?groups=80&limit=1000&dates={lo:%Y%m%d}-{hi:%Y%m%d}"
-        events.update((e["id"], e) for e in json.loads(request(url))["events"])
+        url = f"{ESPN}?groups=80&limit=300&dates={lo:%Y%m%d}-{hi:%Y%m%d}"
+        try:
+            events.update((e["id"], e) for e in json.loads(request(url))["events"])
+        except (OSError, ValueError, KeyError) as error:
+            print(f"ESPN scoreboard {lo} to {hi}: {error}")
     return list(events.values())
 
 
@@ -230,7 +234,6 @@ def main():
         year -= 1
     payload = json.loads(FEED.read_text()) if FEED.exists() else {"seasons": {}}
     weeks = payload["seasons"].setdefault(str(year), {})
-    espn = scoreboard(year)
     if options.all:
         targets = range(1, 15)
     elif options.week:
@@ -242,12 +245,20 @@ def main():
             raise ValueError("Could not identify the latest Yahoo week; run manually with a week")
         latest = min(14, max(map(int, offered)))
         targets = sorted(set(map(int, weeks)) | {latest})
+    espn = scoreboard(year)
     updated = 0
     for week in targets:
         key = str(week)
         prior = weeks.get(key, {}).get("games", [])
         try:
             games = parse_slate(request(f"{YAHOO}&week={week}"), week)
+            archived = {(g["favorite_slug"], g["underdog_slug"]): g for g in prior}
+            for game in games:
+                existing = archived.get((game["favorite_slug"], game["underdog_slug"]), {})
+                for field in ("event_id", "favorite_id", "underdog_id", "kickoff", "models",
+                              "first", "thursday", "saturday", "final_margin"):
+                    if field in existing:
+                        game[field] = existing[field]
             weeks[key] = {"source": "Yahoo public pick distribution", "retrieved": now.isoformat(),
                           "games": enrich(games, espn, now, prior)}
             updated += 1
