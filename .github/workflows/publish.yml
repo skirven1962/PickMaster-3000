@@ -1,0 +1,85 @@
+name: Refresh and publish PickMaster
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['data/slates.json']
+  schedule:
+    - cron: '12 0,1 * * FRI'
+    - cron: '12 12,13 * * SAT'
+    - cron: '37 16 * * *'
+  workflow_dispatch:
+    inputs:
+      week:
+        description: Yahoo week number (leave empty to refresh known and latest weeks)
+        type: string
+      all:
+        description: Import weeks 1–14
+        type: boolean
+        default: false
+concurrency:
+  group: pickmaster-publish
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check source and refresh public data
+        id: refresh
+        continue-on-error: true
+        env:
+          REQUESTED_WEEK: ${{ inputs.week }}
+          IMPORT_ALL: ${{ inputs.all }}
+        run: |
+          python -m py_compile scripts/update.py
+          if [[ "$IMPORT_ALL" == "true" ]]; then
+            python scripts/update.py --all
+          elif [[ -n "$REQUESTED_WEEK" ]]; then
+            python scripts/update.py --week "$REQUESTED_WEEK"
+          else
+            python scripts/update.py
+          fi
+      - name: Preserve published snapshots
+        run: |
+          if [[ -f data/slates.json ]]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add data/slates.json
+            if ! git diff --cached --quiet; then
+              git commit -m 'Refresh published Yahoo slate and scoring'
+              git push
+            fi
+          fi
+      - name: Build static site
+        run: |
+          mkdir -p _site/data
+          cp index.html pm3000.svg _site/
+          if [[ -f data/slates.json ]]; then cp data/slates.json _site/data/; fi
+          if command -v magick >/dev/null; then
+            magick -background none pm3000.svg -resize 180x180 _site/apple-touch-icon.png
+          else
+            convert -background none pm3000.svg -resize 180x180 _site/apple-touch-icon.png
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Flag a failed import
+        if: steps.refresh.outcome == 'failure'
+        run: echo '::warning::Live import failed. The site retained the last successful snapshot.'
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
